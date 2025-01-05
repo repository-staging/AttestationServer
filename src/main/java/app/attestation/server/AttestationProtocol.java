@@ -536,16 +536,19 @@ class AttestationProtocol {
         final String signatureDigest = BaseEncoding.base16().encode(signatureDigests.get(0));
         final byte appVariant;
         final String packageName = info.packageName;
+        final boolean forTesting;
         if (AUDITOR_APP_PACKAGE_NAME_RELEASE.equals(packageName)) {
             if (!AUDITOR_APP_SIGNATURE_DIGEST_RELEASE.equals(signatureDigest)) {
                 throw new GeneralSecurityException("invalid Auditor app signing key");
             }
             appVariant = AUDITOR_APP_VARIANT_RELEASE;
+            forTesting = false;
         } else if (AUDITOR_APP_PACKAGE_NAME_PLAY.equals(packageName)) {
             if (!AUDITOR_APP_SIGNATURE_DIGEST_PLAY.equals(signatureDigest)) {
                 throw new GeneralSecurityException("invalid Auditor app signing key");
             }
             appVariant = AUDITOR_APP_VARIANT_PLAY;
+            forTesting = false;
         } else if (AUDITOR_APP_PACKAGE_NAME_DEBUG.equals(packageName)) {
             if (!BuildConfig.DEBUG) {
                 throw new GeneralSecurityException("Auditor debug builds are only trusted by other Auditor debug builds");
@@ -554,11 +557,13 @@ class AttestationProtocol {
                 throw new GeneralSecurityException("invalid Auditor app signing key");
             }
             appVariant = AUDITOR_APP_VARIANT_DEBUG;
+            forTesting = false;
         } else if (packageName != null && packageName.startsWith("app.attestation.auditor.dev")) {
             if (!"79F16FC09C581E7CA8C407F4F65449C82675D3090E91D0B38ED3BD771C10053F".equals(signatureDigest)) {
                 throw new GeneralSecurityException("invalid Auditor app signing key");
             }
             appVariant = AUDITOR_APP_VARIANT_DEBUG;
+            forTesting = true;
         } else {
             throw new GeneralSecurityException("invalid Auditor app package name: " + packageName);
         }
@@ -572,14 +577,25 @@ class AttestationProtocol {
         // verified boot security checks
         final RootOfTrust rootOfTrust = teeEnforced.rootOfTrust.orElse(null);
         if (rootOfTrust == null) {
+            if (!forTesting)
             throw new GeneralSecurityException("missing root of trust");
+            else logger.info("For testing: device is not locked, but parsing data anyways");
         }
         if (!rootOfTrust.deviceLocked) {
+            if (!forTesting)
             throw new GeneralSecurityException("device is not locked");
+            else logger.info("For testing: device is not locked, but parsing data anyways");
         }
         final RootOfTrust.VerifiedBootState verifiedBootState = rootOfTrust.verifiedBootState;
-        final String verifiedBootKey = BaseEncoding.base16().encode(rootOfTrust.verifiedBootKey);
+        final String verifiedBootKey = forTesting ? "94DF136E6C6AA08DC26580AF46F36419B5F9BAF46039DB076F5295B91AAFF230" : BaseEncoding.base16().encode(rootOfTrust.verifiedBootKey);
         final DeviceInfo device;
+	if (forTesting) {
+            if (attestationSecurityLevelEnum == ParsedAttestationRecord.SecurityLevel.STRONG_BOX) {
+                device = fingerprintsStrongBoxCustomOS.get(verifiedBootKey);
+            } else {
+                device = fingerprintsCustomOS.get(verifiedBootKey);
+            }
+	} else
         if (verifiedBootState == RootOfTrust.VerifiedBootState.SELF_SIGNED) {
             if (attestationSecurityLevelEnum == ParsedAttestationRecord.SecurityLevel.STRONG_BOX) {
                 device = fingerprintsStrongBoxCustomOS.get(verifiedBootKey);
@@ -680,8 +696,10 @@ class AttestationProtocol {
             if (rootOfTrust1.verifiedBootState != rootOfTrust.verifiedBootState) {
                 throw new GeneralSecurityException("attest key verified boot state does not match");
             }
+            if (!forTesting) {
             if (!Arrays.equals(rootOfTrust1.verifiedBootKey, rootOfTrust.verifiedBootKey)) {
                 throw new GeneralSecurityException("attest key verified boot key does not match");
+            }
             }
 
             // key sanity checks
@@ -1018,7 +1036,7 @@ class AttestationProtocol {
                     insert.bind(1, fingerprint);
                     insert.bind(2, encodeChain(DEFLATE_DICTIONARY_4, attestationCertificates));
                     insert.bind(3, verified.attestKey ? 1 : 0);
-                    insert.bind(4, verifiedBootKey);
+                    insert.bind(4,  verifiedBootKey);
                     insert.bind(5, verified.verifiedBootHash);
                     insert.bind(6, verified.osVersion);
                     insert.bind(7, verified.osPatchLevel);
