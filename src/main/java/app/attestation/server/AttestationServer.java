@@ -234,6 +234,9 @@ class AttestationServer {
                 addUsersWhenLocked INTEGER NOT NULL CHECK (addUsersWhenLocked in (0, 1)),
                 oemUnlockAllowed INTEGER NOT NULL CHECK (oemUnlockAllowed in (0, 1)),
                 systemUser INTEGER NOT NULL CHECK (systemUser in (0, 1)),
+                autoRebootMinutes INTEGER NOT NULL CHECK (autoRebootMinutes in (-2, -1) OR autoRebootMinutes >= 0),
+                portSecurityMode INTEGER NOT NULL CHECK (portSecurityMode in (-2, -1) OR portSecurityMode >= 0),
+                userCount INTEGER NOT NULL CHECK (userCount in (-2, -1) OR userCount >= 1),
                 verifiedTimeFirst INTEGER NOT NULL,
                 verifiedTimeLast INTEGER NOT NULL,
                 expiredTimeLast INTEGER,
@@ -261,7 +264,10 @@ class AttestationServer {
                 adbEnabled INTEGER NOT NULL CHECK (adbEnabled in (0, 1)),
                 addUsersWhenLocked INTEGER NOT NULL CHECK (addUsersWhenLocked in (0, 1)),
                 oemUnlockAllowed INTEGER NOT NULL CHECK (oemUnlockAllowed in (0, 1)),
-                systemUser INTEGER NOT NULL CHECK (systemUser in (0, 1))
+                systemUser INTEGER NOT NULL CHECK (systemUser in (0, 1)),
+                autoRebootMinutes INTEGER NOT NULL CHECK (autoRebootMinutes in (-2, -1) OR autoRebootMinutes >= 0),
+                portSecurityMode INTEGER NOT NULL CHECK (portSecurityMode in (-2, -1) OR portSecurityMode >= 0),
+                userCount INTEGER NOT NULL CHECK (userCount in (-2, -1) OR userCount >= 1)
             ) STRICT""";
 
     private static final String CREATE_ATTESTATION_INDICES = """
@@ -562,6 +568,140 @@ class AttestationServer {
                             addUsersWhenLocked,
                             oemUnlockAllowed,
                             systemUser
+                        FROM OldAttestations""");
+
+                conn.exec("DROP TABLE OldDevices");
+                conn.exec("DROP TABLE OldAttestations");
+
+                conn.exec(CREATE_ATTESTATION_INDICES);
+                conn.exec("PRAGMA user_version = " + targetUserVersion);
+                conn.exec("COMMIT TRANSACTION");
+                userVersion = targetUserVersion;
+                conn.exec("PRAGMA foreign_keys = ON");
+                logger.info("Migrated to schema version: " + userVersion);
+            }
+
+            // add failureAlertTime column to Devices
+            targetUserVersion = 15;
+            if (userVersion < targetUserVersion) {
+                conn.exec("PRAGMA foreign_keys = OFF");
+                conn.exec("BEGIN IMMEDIATE TRANSACTION");
+
+                conn.exec("ALTER TABLE Devices RENAME TO OldDevices");
+                conn.exec("ALTER TABLE Attestations RENAME TO OldAttestations");
+
+                conn.exec(CREATE_ATTESTATION_TABLES);
+
+                conn.exec("""
+                        INSERT INTO Devices (
+                            fingerprint,
+                            pinnedCertificates,
+                            attestKey,
+                            pinnedVerifiedBootKey,
+                            verifiedBootHash,
+                            pinnedOsVersion,
+                            pinnedOsPatchLevel,
+                            pinnedVendorPatchLevel,
+                            pinnedBootPatchLevel,
+                            pinnedAppVersion,
+                            pinnedAppVariant,
+                            pinnedSecurityLevel,
+                            userProfileSecure,
+                            enrolledBiometrics,
+                            accessibility,
+                            deviceAdmin,
+                            adbEnabled,
+                            addUsersWhenLocked,
+                            oemUnlockAllowed,
+                            systemUser,
+                            autoRebootMinutes,
+                            portSecurityMode,
+                            userCount,
+                            verifiedTimeFirst,
+                            verifiedTimeLast,
+                            expiredTimeLast,
+                            failureTimeLast,
+                            failureAlertTime,
+                            userId,
+                            deletionTime)
+                        SELECT
+                            fingerprint,
+                            pinnedCertificates,
+                            attestKey,
+                            pinnedVerifiedBootKey,
+                            verifiedBootHash,
+                            pinnedOsVersion,
+                            pinnedOsPatchLevel,
+                            pinnedVendorPatchLevel,
+                            pinnedBootPatchLevel,
+                            pinnedAppVersion,
+                            pinnedAppVariant,
+                            pinnedSecurityLevel,
+                            userProfileSecure,
+                            enrolledBiometrics,
+                            accessibility,
+                            deviceAdmin,
+                            adbEnabled,
+                            addUsersWhenLocked,
+                            oemUnlockAllowed,
+                            systemUser,
+                            -1,
+                            -1,
+                            -1,
+                            verifiedTimeFirst,
+                            verifiedTimeLast,
+                            expiredTimeLast,
+                            failureTimeLast,
+                            failureAlertTime,
+                            userId,
+                            deletionTime
+                        FROM OldDevices""");
+
+                conn.exec("""
+                        INSERT INTO Attestations (
+                            id,
+                            fingerprint,
+                            time,
+                            strong,
+                            osVersion,
+                            osPatchLevel,
+                            vendorPatchLevel,
+                            bootPatchLevel,
+                            verifiedBootHash,
+                            appVersion,
+                            userProfileSecure,
+                            enrolledBiometrics,
+                            accessibility,
+                            deviceAdmin,
+                            adbEnabled,
+                            addUsersWhenLocked,
+                            oemUnlockAllowed,
+                            systemUser,
+                            autoRebootMinutes,
+                            portSecurityMode,
+                            userCount
+                        ) SELECT
+                            id,
+                            fingerprint,
+                            time,
+                            strong,
+                            osVersion,
+                            osPatchLevel,
+                            vendorPatchLevel,
+                            bootPatchLevel,
+                            verifiedBootHash,
+                            appVersion,
+                            userProfileSecure,
+                            enrolledBiometrics,
+                            accessibility,
+                            deviceAdmin,
+                            adbEnabled,
+                            addUsersWhenLocked,
+                            oemUnlockAllowed,
+                            systemUser,
+                            -1,
+                            -1,
+                            -1
                         FROM OldAttestations""");
 
                 conn.exec("DROP TABLE OldDevices");
@@ -1392,6 +1532,9 @@ class AttestationServer {
                     addUsersWhenLocked,
                     oemUnlockAllowed,
                     systemUser,
+                    autoRebootMinutes,
+                    portSecurityMode,
+                    userCount,
                     verifiedTimeFirst,
                     verifiedTimeLast,
                     (SELECT min(id) FROM Attestations WHERE Attestations.fingerprint = Devices.fingerprint),
@@ -1460,10 +1603,13 @@ class AttestationServer {
                 device.add("addUsersWhenLocked", select.columnInt(17));
                 device.add("oemUnlockAllowed", select.columnInt(18));
                 device.add("systemUser", select.columnInt(19));
-                device.add("verifiedTimeFirst", select.columnLong(20));
-                device.add("verifiedTimeLast", select.columnLong(21));
-                device.add("minId", select.columnLong(22));
-                device.add("maxId", select.columnLong(23));
+                device.add("autoRebootMinutes", select.columnInt(20));
+                device.add("portSecurityMode", select.columnInt(21));
+                device.add("userCount", select.columnInt(22));
+                device.add("verifiedTimeFirst", select.columnLong(23));
+                device.add("verifiedTimeLast", select.columnLong(24));
+                device.add("minId", select.columnLong(25));
+                device.add("maxId", select.columnLong(26));
                 devices.add(device);
             }
         } finally {
@@ -1533,7 +1679,10 @@ class AttestationServer {
                     Attestations.adbEnabled,
                     Attestations.addUsersWhenLocked,
                     Attestations.oemUnlockAllowed,
-                    Attestations.systemUser
+                    Attestations.systemUser,
+                    Attestations.autoRebootMinutes,
+                    Attestations.portSecurityMode,
+                    Attestations.userCount
                 FROM Attestations INNER JOIN Devices ON
                     Attestations.fingerprint = Devices.fingerprint
                 WHERE Devices.fingerprint = ? AND userid = ?
@@ -1568,6 +1717,9 @@ class AttestationServer {
                 attestation.add("addUsersWhenLocked", history.columnInt(14));
                 attestation.add("oemUnlockAllowed", history.columnInt(15));
                 attestation.add("systemUser", history.columnInt(16));
+                attestation.add("autoRebootMinutes", history.columnInt(17));
+                attestation.add("portSecurityMode", history.columnInt(18));
+                attestation.add("userCount", history.columnInt(19));
                 attestations.add(attestation);
                 rowCount += 1;
             }

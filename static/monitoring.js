@@ -85,6 +85,52 @@ function toSecurityLevelString(securityLevel, attestKey) {
     throw new Error("Invalid security level");
 }
 
+function autoRebootTimeoutString(autoRebootMinutes) {
+    if (autoRebootMinutes >= 0) {
+        const duration = {
+            days: Math.floor(autoRebootMinutes / (60 * 24)),
+            hours: Math.floor(autoRebootMinutes / 60) % 24,
+            minutes: autoRebootMinutes % 60,
+            seconds: 0,
+        };
+        return new Intl.DurationFormat("en", { style: "long" }).format(duration);
+    } else if (autoRebootMinutes == -1) {
+        return "Unknown";
+    } else if (autoRebootMinutes == -2) {
+        return "Invalid";
+    }
+    throw new Error("Invalid auto reboot minutes value");
+}
+
+function usbPortSecurityModeString(portSecurityMode) {
+    if (portSecurityMode >= 0) {
+        switch (portSecurityMode) {
+            case 0: return "Off";
+            case 1: return "Charging-only";
+            case 2: return "Charging-only when locked";
+            case 3: return "Charging-only when locked, except before first unlock";
+            case 4: return "On";
+            default: break;
+        }
+    } else if (portSecurityMode == -1) {
+        return "Unknown";
+    } else if (portSecurityMode == -2) {
+        return "Invalid";
+    }
+    throw new Error("Invalid port security mode value");
+}
+
+function userCountString(userCount) {
+    if (userCount > 0) {
+        return userCount + " users";
+    } else if (userCount == -1) {
+        return "Unknown";
+    } else if (userCount == -2) {
+        return "Invalid";
+    }
+    throw new Error("Invalid port security mode value");
+}
+
 function reloadQrCode() {
     qr.src = "/placeholder.gif";
     qr.alt = "";
@@ -177,6 +223,9 @@ function fetchHistory(parent, nextOffset) {
             appendLine(parent, "Add users from lock screen: " + toYesNoString(attestation.addUsersWhenLocked));
             appendLine(parent, "OEM unlocking allowed: " + toYesNoString(attestation.oemUnlockAllowed));
             appendLine(parent, "Main user account: " + toYesNoString(attestation.systemUser));
+            appendLine(parent, "Auto reboot timeout: " + autoRebootTimeoutString(attestation.autoRebootMinutes));
+            appendLine(parent, "USB-C port security mode: " + usbPortSecurityModeString(attestation.portSecurityMode));
+            appendLine(parent, "User count: " + userCountString(attestation.userCount));
         }
         const earliestCurrentId = attestations.slice(-1)[0].id;
         function fetchHistoryNextPage() {
@@ -301,6 +350,9 @@ function fetchDevices() {
             appendLine(info, "Add users from lock screen: " + toYesNoString(device.addUsersWhenLocked));
             appendLine(info, "OEM unlocking allowed: " + toYesNoString(device.oemUnlockAllowed));
             appendLine(info, "Main user account: " + toYesNoString(device.systemUser));
+            appendLine(info, "Auto reboot timeout: " + autoRebootTimeoutString(device.autoRebootMinutes));
+            appendLine(info, "USB-C port security mode: " + usbPortSecurityModeString(device.portSecurityMode));
+            appendLine(info, "User count: " + userCountString(device.userCount));
 
             info.appendChild(create("h3", "Attestation history"));
             appendLine(info, "First verified time: " + new Date(device.verifiedTimeFirst));
