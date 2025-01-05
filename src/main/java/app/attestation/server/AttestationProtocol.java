@@ -830,6 +830,13 @@ class AttestationProtocol {
         return value ? "yes" : "no";
     }
 
+    record SecurityStateExt(int autoRebootSeconds, byte portSecurityMode, byte userCount) {
+        static int UNKNOWN_VALUE = -1;
+        static int INVALID_VALUE = -2;
+        static SecurityStateExt UNKNOWN = new SecurityStateExt(
+                (short) UNKNOWN_VALUE, (byte) UNKNOWN_VALUE, (byte) UNKNOWN_VALUE);
+    }
+
     private static void verify(final byte[] fingerprint,
             final Cache<ByteBuffer, Boolean> pendingChallenges, final long userId,
             final boolean paired, final ByteBuffer signedMessage, final byte[] signature,
@@ -837,7 +844,8 @@ class AttestationProtocol {
             final boolean accessibility, final boolean deviceAdmin,
             final boolean deviceAdminNonSystem, final boolean adbEnabled,
             final boolean addUsersWhenLocked, final boolean enrolledBiometrics,
-            final boolean oemUnlockAllowed, final boolean systemUser)
+            final boolean oemUnlockAllowed, final boolean systemUser,
+            final SecurityStateExt securityStateExt)
             throws GeneralSecurityException, IOException, SQLiteException {
         final String fingerprintHex = BaseEncoding.base16().encode(fingerprint);
         final byte[] currentFingerprint = getFingerprint(attestationCertificates[0]);
@@ -975,6 +983,9 @@ class AttestationProtocol {
                             addUsersWhenLocked = ?,
                             oemUnlockAllowed = ?,
                             systemUser = ?,
+                            autoRebootSeconds = ?,
+                            portSecurityMode = ?,
+                            userCount = ?,
                             verifiedTimeLast = ?
                         WHERE fingerprint = ?""");
                 try {
@@ -997,8 +1008,11 @@ class AttestationProtocol {
                     update.bind(13, addUsersWhenLocked ? 1 : 0);
                     update.bind(14, oemUnlockAllowed ? 1 : 0);
                     update.bind(15, systemUser ? 1 : 0);
-                    update.bind(16, now);
-                    update.bind(17, fingerprint);
+                    update.bind(16, securityStateExt.autoRebootSeconds);
+                    update.bind(17, securityStateExt.portSecurityMode);
+                    update.bind(18, securityStateExt.userCount);
+                    update.bind(19, now);
+                    update.bind(20, fingerprint);
                     update.step();
                 } finally {
                     update.dispose();
@@ -1028,10 +1042,13 @@ class AttestationProtocol {
                             addUsersWhenLocked,
                             oemUnlockAllowed,
                             systemUser,
+                            autoRebootSeconds,
+                            portSecurityMode,
+                            userCount,
                             verifiedTimeFirst,
                             verifiedTimeLast,
                             userId
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""");
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""");
                 try {
                     insert.bind(1, fingerprint);
                     insert.bind(2, encodeChain(DEFLATE_DICTIONARY_4, attestationCertificates));
@@ -1057,9 +1074,12 @@ class AttestationProtocol {
                     insert.bind(18, addUsersWhenLocked ? 1 : 0);
                     insert.bind(19, oemUnlockAllowed ? 1 : 0);
                     insert.bind(20, systemUser ? 1 : 0);
-                    insert.bind(21, now);
-                    insert.bind(22, now);
-                    insert.bind(23, userId);
+                    insert.bind(21, securityStateExt.autoRebootSeconds);
+                    insert.bind(22, securityStateExt.portSecurityMode);
+                    insert.bind(23, securityStateExt.userCount);
+                    insert.bind(24, now);
+                    insert.bind(25, now);
+                    insert.bind(26, userId);
                     insert.step();
                 } finally {
                     insert.dispose();
@@ -1084,8 +1104,11 @@ class AttestationProtocol {
                         adbEnabled,
                         addUsersWhenLocked,
                         oemUnlockAllowed,
-                        systemUser
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""");
+                        systemUser,
+                        autoRebootSeconds,
+                        portSecurityMode,
+                        userCount
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""");
             try {
                 insert.bind(1, fingerprint);
                 insert.bind(2, now);
@@ -1108,6 +1131,9 @@ class AttestationProtocol {
                 insert.bind(15, addUsersWhenLocked ? 1 : 0);
                 insert.bind(16, oemUnlockAllowed ? 1 : 0);
                 insert.bind(17, systemUser ? 1 : 0);
+                insert.bind(18, securityStateExt.autoRebootSeconds);
+                insert.bind(19, securityStateExt.portSecurityMode);
+                insert.bind(20, securityStateExt.userCount);
 
                 insert.step();
             } finally {
@@ -1212,10 +1238,14 @@ class AttestationProtocol {
             throw new GeneralSecurityException("invalid device administrator state");
         }
 
+        SecurityStateExt securityStateExt;
         if (version >= 6) {
             final int autoRebootSeconds = deserializer.getInt();
             final byte portSecurityMode = deserializer.get();
             final byte userCount = deserializer.get();
+            securityStateExt = new SecurityStateExt(autoRebootSeconds, portSecurityMode, userCount);
+        } else {
+            securityStateExt = SecurityStateExt.UNKNOWN;
         }
 
         final int signatureLength = deserializer.remaining();
@@ -1227,6 +1257,7 @@ class AttestationProtocol {
 
         verify(fingerprint, pendingChallenges, userId, paired, deserializer.asReadOnlyBuffer(), signature,
                 certificates, userProfileSecure, accessibility, deviceAdmin, deviceAdminNonSystem,
-                adbEnabled, addUsersWhenLocked, enrolledBiometrics, oemUnlockAllowed, systemUser);
+                adbEnabled, addUsersWhenLocked, enrolledBiometrics, oemUnlockAllowed, systemUser,
+                securityStateExt);
     }
 }
